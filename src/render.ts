@@ -52,8 +52,15 @@ export class Renderer {
   private heartT = 0;
   private gulpT = 0;
   private hudPop = 0;
+  private ph = 7; // shown pH, eased toward the tank's real value
+  private lab: { x: number; kind: number; hue: number }[] = [];
 
   constructor(private ctx: CanvasRenderingContext2D) {
+    // Lab equipment behind the last stretch: vats and flasks, kept out of the boss arena floor.
+    for (let x = 4660; x < 6900; x += 130) {
+      if (x > LEVEL.arena.x1 + 10 && x < LEVEL.arena.x2 - 10) continue;
+      this.lab.push({ x: x + hash(x) * 30, kind: hash(x + 5) < 0.5 ? 0 : 1, hue: Math.floor(hash(x + 9) * 4) });
+    }
     // Mushrooms, flowers and grass tufts on every stretch of ground.
     for (const s of LEVEL.solids) {
       if (s.x < 0 || s.x >= WORLD_W || s.w < 120) continue;
@@ -103,7 +110,11 @@ export class Renderer {
       case 'gulp': this.gulpT = 0.35; this.burst(x, y + 30, 10, C.water, 180, 4); this.pop(`GULP ${e.n}/${T.bossGulps}`, x, y - 20, C.water, 24); break;
       case 'burst': this.burst(x, y, 90, C.hoppers, 560, 8); this.burst(x, y, 40, C.water, 420, 5); this.ring(x, y, 260, C.slime, 0.6); this.shake = 0.6; this.flash = 0.2; this.pop('POP!', x, y - 60, '#ffffff', 44); break;
       case 'core': this.flash = 0.25; this.ring(this.px, this.py, 200, C.acid, 0.6); this.burst(this.px, this.py, 40, [C.acid, '#fff6d0'], 320, 5, 200); this.pop('FIZZ CORE!', this.px, this.py - 40, C.acid, 30); break;
-      case 'acidHit': this.burst(x, y + 10, 18, C.chalkCells, 240, 6); this.burst(x, y + 10, 12, C.acid, 160, 3, -200); this.pop('fizz!', x, y - 24, C.acid, 20); break;
+      case 'acidHit': this.burst(x, y + 10, 18, C.chalkCells, 240, 6); this.burst(x, y + 10, 14, '#ffffff', 120, 4, -260); this.pop('chalk + acid = fizz!', x, y - 24, C.acid, 18); this.pop('CO\u2082', x + 34, y - 52, '#ffffff', 13); break;
+      case 'noReaction': this.burst(x, y + 14, 6, C.water, 140, 3); this.pop('no reaction', x, y - 20, C.dim, 18); break;
+      case 'fizzle': this.burst(x, y + 6, 8, C.acid, 90, 3, -160); this.pop('fizz', x, y - 10, C.acid, 14); break;
+      case 'mix': this.ring(this.px, this.py + 18, 60, liquid); this.burst(this.px, this.py + 16, 16, [liquid, '#ffffff'], 150, 4, -220); this.pop(e.acid ? 'carbonic acid!' : 'back to water', this.px, this.py - 14, liquid, 20); this.hudPop = 0.3; break;
+      case 'keep': this.pop('core in the satchel', this.px, this.py - 14, C.dim, 18); break;
       case 'holeOpen': this.burst(x, y, 26, C.chalkCells, 300, 6); this.ring(x, y, 80, C.acid); break;
       case 'holeSlam': this.burst(x, y + 20, 70, C.chalkCells, 480, 7); this.burst(x, y + 20, 24, C.chalkBody, 320, 6); this.ring(x, y, 220, '#ffffff', 0.5); this.shake = 0.6; this.flash = 0.2; this.pop('CRACK!', x, y - 50, '#ffffff', 40); break;
       case 'critLand': this.shake = 0.8; this.flash = 0.25; this.ring(x, y, T.critRadius, C.acid, 0.5); this.ring(x, y, T.critRadius * 0.6, '#ffffff', 0.35); this.burst(x, y, 60, C.confetti, 600, 6, 400); this.pop('CRITICAL!', x, y - 80, C.acid, 44); break;
@@ -191,6 +202,8 @@ export class Renderer {
     ctx.translate(-cam + sx, sy);
     const visible = (x: number, pad = 80) => x > cam - pad && x < cam + VIEW_W + pad;
 
+    this.drawLab(visible);
+
     // Scenery clue: slime drips from the ceiling that thicken toward the arena.
     for (let x = 300; x < LEVEL.arena.x2; x += 70) {
       if (!visible(x)) continue;
@@ -252,6 +265,9 @@ export class Renderer {
     this.sign(`{SLAM [${glyph.slam}]} a camel: +${T.refillShots} water`, 2790, 370);
     this.sign(`Bar full? {CRIT [${glyph.crit}]} ground-pound!`, 4760, 330);
     if (g.boss.state !== 'dead') this.sign(`Dodge the leap, then {SPIT [${glyph.spit}]} into its open mouth`, 5850, 130);
+    if (g.hasCore && !g.chalk.dead && !g.chalk.hole) {
+      this.sign(g.mixed ? `Acid eats chalk. {SPIT [${glyph.spit}]} at the armor` : `Water does nothing to chalk. {MIX [${glyph.mix}]} the Fizz Core`, 6500, 290);
+    }
 
     this.drawExit(g);
 
@@ -296,7 +312,8 @@ export class Renderer {
 
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     if (this.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${this.flash * 1.5})`; ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
-    this.drawHud(g, glyph);
+    this.drawHud(g, glyph, dt);
+    if (g.mode === 'choice') this.drawChoice(g, glyph);
     if (g.mode === 'clear') this.drawClear(g, glyph, dt);
   }
 
@@ -380,7 +397,7 @@ export class Renderer {
 
   private drawPlayer(g: Game) {
     const ctx = this.ctx, p = g.player, f = p.facing;
-    const liquid = g.hasCore ? C.acid : C.water;
+    const liquid = g.mixed ? C.acid : C.water;
     const diving = p.state === 'dive' || p.state === 'critDive' || p.state === 'auto';
     // Squash and stretch.
     let sxs = 1, sys = 1;
@@ -449,7 +466,7 @@ export class Renderer {
   private drawCamel(g: Game, c: Game['camels'][number]) {
     const ctx = this.ctx, full = c.reusable || !c.used;
     const sq = c.bump > 0 ? 6 * (c.bump / 0.25) : 0;
-    const liquid = g.hasCore ? C.acid : C.water;
+    const liquid = g.mixed ? C.acid : C.water;
     const x = c.x, y = c.y + sq;
     // Legs.
     for (const lx of [6, 16, 30, 40]) this.pill(x + lx, c.y + 24, 5, 12, 2, C.camelDark);
@@ -583,11 +600,11 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawHud(g: Game, glyph: (typeof GLYPHS)[Device]) {
-    const ctx = this.ctx, liquid = g.hasCore ? C.acid : C.water;
-    ctx.fillStyle = C.out; ctx.beginPath(); ctx.roundRect(8, 8, 316, 104, 18); ctx.fill();
+  private drawHud(g: Game, glyph: (typeof GLYPHS)[Device], dt: number) {
+    const ctx = this.ctx, liquid = g.mixed ? C.acid : C.water;
+    ctx.fillStyle = C.out; ctx.beginPath(); ctx.roundRect(8, 8, 316, 158, 18); ctx.fill();
     ctx.fillStyle = C.panel; ctx.strokeStyle = C.player; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.roundRect(11, 11, 310, 98, 15); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(11, 11, 310, 152, 15); ctx.fill(); ctx.stroke();
     // Hearts.
     for (let i = 0; i < T.hearts; i++) {
       const on = i < g.hearts;
@@ -609,7 +626,27 @@ export class Renderer {
       ctx.fillStyle = C.out; ctx.beginPath(); ctx.moveTo(dx, dy - 13 * s); ctx.lineTo(dx + 7.5 * s, dy); ctx.arc(dx, dy, 7.5 * s, 0, Math.PI); ctx.fill();
       ctx.fillStyle = on ? liquid : '#4a3a66'; ctx.beginPath(); ctx.moveTo(dx, dy - 9.5 * s); ctx.lineTo(dx + 5.5 * s, dy); ctx.arc(dx, dy, 5.5 * s, 0, Math.PI); ctx.fill();
     }
-    if (g.hasCore) { ctx.fillStyle = C.out; ctx.beginPath(); ctx.arc(212, 68, 10, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = C.acid; ctx.beginPath(); ctx.arc(212, 68, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff6d0'; ctx.beginPath(); ctx.arc(210, 66, 2.5, 0, Math.PI * 2); ctx.fill(); }
+    // Satchel: holds the Fizz Core once earned. Next to it, what is in the tank right now.
+    this.pill(22, 114, 30, 22, 8, '#a86a32');
+    ctx.fillStyle = '#7a4a20'; ctx.beginPath(); ctx.roundRect(22, 114, 30, 9, [8, 8, 4, 4]); ctx.fill();
+    if (g.hasCore) {
+      const glow = g.mixed ? 1 : 0.55 + 0.25 * Math.sin(this.t * 4);
+      ctx.fillStyle = C.out; ctx.beginPath(); ctx.arc(37, 127, 7.5, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = glow; ctx.fillStyle = C.acid; ctx.beginPath(); ctx.arc(37, 127, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    }
+    this.outlined(g.mixed ? 'H\u2082O + CO\u2082 = carbonic acid' : 'H\u2082O  water', 62, 131, liquid, 13, 'left');
+    // pH strip: 7 for water, about 4 for the fizzy acid.
+    this.ph += ((g.mixed ? 4 : 7) - this.ph) * Math.min(1, dt * 6);
+    this.outlined(`pH ${this.ph.toFixed(1)}`, 22, 154, liquid, 12, 'left');
+    const sx0 = 78, sw = 150;
+    ctx.fillStyle = C.out; ctx.beginPath(); ctx.roundRect(sx0 - 2, 143, sw + 4, 12, 6); ctx.fill();
+    const strip = ctx.createLinearGradient(sx0, 0, sx0 + sw, 0);
+    strip.addColorStop(0, '#ff4d6d'); strip.addColorStop(0.3, '#ffd93d'); strip.addColorStop(0.5, '#7dff5a'); strip.addColorStop(0.75, '#5fd0ff'); strip.addColorStop(1, '#b388ff');
+    ctx.fillStyle = strip; ctx.beginPath(); ctx.roundRect(sx0, 145, sw, 8, 4); ctx.fill();
+    const mxp = sx0 + sw * this.ph / 14;
+    ctx.fillStyle = C.out; ctx.beginPath(); ctx.arc(mxp, 149, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(mxp, 149, 4.5, 0, Math.PI * 2); ctx.fill();
+    if (g.hasCore) this.rich(`{[${glyph.mix}]} mix`, 312, 154, 12, 'right');
     // Crit charge: a rainbow bar.
     const full = g.crit >= T.critKills;
     ctx.fillStyle = C.out; ctx.beginPath(); ctx.roundRect(22, 86, 176, 16, 8); ctx.fill();
@@ -627,15 +664,83 @@ export class Renderer {
     this.outlined(ready ? glyph.slam : g.slamCd.toFixed(1), cxh, cyh + 6, ready ? C.slime : '#ffffff', ready ? 18 : 15);
     this.outlined('SLAM', cxh, cyh + 44, ready ? C.slime : C.dim, 12);
     // Bindings line.
-    const line = this.bindings(glyph);
+    const line = this.bindings(glyph, g.hasCore);
     const lw = this.rich(line, 0, 0, 13, 'left', false) + 24;
     ctx.fillStyle = C.panel; ctx.beginPath(); ctx.roundRect(VIEW_W - lw - 10, VIEW_H - 34, lw, 24, 12); ctx.fill();
     this.rich(line, VIEW_W - 22, VIEW_H - 17, 13, 'right');
-    if (g.difficulty !== 'normal') this.outlined(g.diff.label.toUpperCase(), 20, 130, C.dim, 12, 'left');
+    if (g.difficulty !== 'normal') this.outlined(g.diff.label.toUpperCase(), 20, 184, C.dim, 12, 'left');
   }
 
-  private bindings(glyph: (typeof GLYPHS)[Device]) {
-    return `Move {${glyph.move}}   Jump {${glyph.jump}}   Spit {${glyph.spit}}   Slam {${glyph.slam}}   Crit {${glyph.crit}}`;
+  private bindings(glyph: (typeof GLYPHS)[Device], mix = true) {
+    return `Move {${glyph.move}}   Jump {${glyph.jump}}   Spit {${glyph.spit}}   Slam {${glyph.slam}}   Crit {${glyph.crit}}` + (mix ? `   Mix {${glyph.mix}}` : '');
+  }
+
+  // Vats, flasks and pipes behind the last stretch of the level. Drawing only.
+  private drawLab(visible: (x: number, pad?: number) => boolean) {
+    const ctx = this.ctx, liquids = [C.acid, '#ff5d8f', C.water, C.slime];
+    const x1 = 4620, x2 = WORLD_W;
+    ctx.globalAlpha = 0.8;
+    ctx.fillStyle = C.out; ctx.fillRect(x1, 62, x2 - x1, 16);
+    ctx.fillStyle = '#8d86a8'; ctx.fillRect(x1, 65, x2 - x1, 10);
+    ctx.fillStyle = '#cbb8f0'; ctx.fillRect(x1, 65, x2 - x1, 3);
+    for (let x = x1; x < x2; x += 120) { if (visible(x)) this.pill(x, 59, 10, 22, 3, '#6a6390'); }
+    for (const it of this.lab) {
+      if (!visible(it.x, 120)) continue;
+      const col = liquids[it.hue];
+      if (it.kind === 0) { // tall vat fed from the pipe
+        ctx.fillStyle = C.out; ctx.fillRect(it.x - 5, 76, 10, GROUND - 190);
+        ctx.fillStyle = '#8d86a8'; ctx.fillRect(it.x - 3, 76, 6, GROUND - 190);
+        this.pill(it.x - 32, GROUND - 116, 64, 116, 12, '#3b2a6e');
+        const lvl = 70 + Math.sin(this.t * 1.5 + it.x) * 4;
+        ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(it.x - 28, GROUND - lvl, 56, lvl - 4, [4, 4, 9, 9]); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        for (let i = 0; i < 4; i++) { const by = (this.t * 34 + i * 23 + it.x) % (lvl - 14); ctx.beginPath(); ctx.arc(it.x - 18 + i * 12, GROUND - 10 - by, 2.5 + (i % 2), 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(it.x - 24, GROUND - 108, 6, 96);
+      } else { // conical flask with rising bubbles
+        ctx.fillStyle = C.out; ctx.beginPath(); ctx.moveTo(it.x - 9, GROUND - 78); ctx.lineTo(it.x + 9, GROUND - 78); ctx.lineTo(it.x + 9, GROUND - 52); ctx.lineTo(it.x + 32, GROUND); ctx.lineTo(it.x - 32, GROUND); ctx.lineTo(it.x - 9, GROUND - 52); ctx.fill();
+        ctx.fillStyle = '#3b2a6e'; ctx.beginPath(); ctx.moveTo(it.x - 6, GROUND - 75); ctx.lineTo(it.x + 6, GROUND - 75); ctx.lineTo(it.x + 6, GROUND - 51); ctx.lineTo(it.x + 27, GROUND - 3); ctx.lineTo(it.x - 27, GROUND - 3); ctx.lineTo(it.x - 6, GROUND - 51); ctx.fill();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(it.x - 15, GROUND - 30); ctx.lineTo(it.x + 15, GROUND - 30); ctx.lineTo(it.x + 27, GROUND - 3); ctx.lineTo(it.x - 27, GROUND - 3); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        for (let i = 0; i < 3; i++) { const by = (this.t * 40 + i * 31 + it.x) % 90; ctx.beginPath(); ctx.arc(it.x + Math.sin(this.t * 3 + i * 2 + it.x) * 4, GROUND - 16 - by, 2 + (i % 2), 0, Math.PI * 2); ctx.fill(); }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Paused card shown when the Fizz Core is picked up: mix it into the tank now, or keep it in the satchel.
+  private drawChoice(g: Game, glyph: (typeof GLYPHS)[Device]) {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(29,15,58,0.82)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    this.pill(170, 96, 620, 348, 26, '#2b1a5e');
+    ctx.strokeStyle = C.acid; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(176, 102, 608, 336, 22); ctx.stroke();
+    // The core itself.
+    ctx.save(); ctx.translate(VIEW_W / 2, 150); ctx.rotate(this.t * 1.5);
+    ctx.fillStyle = 'rgba(255,217,61,0.35)';
+    for (let i = 0; i < 8; i++) { ctx.rotate(Math.PI / 4); ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(0, -40); ctx.lineTo(6, 0); ctx.fill(); }
+    ctx.restore();
+    ctx.fillStyle = C.out; ctx.beginPath(); ctx.arc(VIEW_W / 2, 150, 21, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.acid; ctx.beginPath(); ctx.arc(VIEW_W / 2, 150, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff6d0'; ctx.beginPath(); ctx.arc(VIEW_W / 2 - 6, 144, 5, 0, Math.PI * 2); ctx.fill();
+    this.outlined('FIZZ CORE', VIEW_W / 2, 214, C.acid, 34);
+    this.outlined('H\u2082O + CO\u2082 = carbonic acid, a gentle fizzy acid', VIEW_W / 2, 246, '#ffffff', 16);
+    this.outlined('Acid eats armor.  Water shoves sprites and gets swallowed.', VIEW_W / 2, 270, C.dim, 14);
+    const opts = [
+      { x: 205, label: 'Mix now', sub: 'tank turns to acid', color: C.acid },
+      { x: 495, label: 'Keep in satchel', sub: 'tank stays water', color: C.water },
+    ];
+    opts.forEach((o, i) => {
+      const on = g.choiceSel === i, k = on ? 1 + Math.sin(this.t * 6) * 0.03 : 1;
+      ctx.save(); ctx.translate(o.x + 130, 322); ctx.scale(k, k);
+      ctx.globalAlpha = on ? 1 : 0.5;
+      if (on) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.roundRect(-136, -34, 272, 68, 34); ctx.fill(); }
+      this.pill(-130, -28, 260, 56, 28, o.color);
+      ctx.fillStyle = C.out; ctx.font = `22px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(o.label, 0, 8);
+      ctx.restore();
+      ctx.globalAlpha = on ? 1 : 0.5;
+      this.outlined(o.sub, o.x + 130, 378, o.color, 13);
+      ctx.globalAlpha = 1;
+    });
+    this.rich(`{${glyph.move}} choose     {${glyph.confirm}} confirm     switch any time with {[${glyph.mix}]}`, VIEW_W / 2, 418, 14);
   }
 
   private rainbowTitle(title: string, y: number, size: number) {

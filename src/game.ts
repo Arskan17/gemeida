@@ -9,9 +9,10 @@ export interface Input {
   spit: boolean;
   slam: boolean;
   crit: boolean;
+  mix: boolean;
   confirm: boolean;
 }
-export const NO_INPUT: Input = { moveX: 0, jumpHeld: false, jump: false, spit: false, slam: false, crit: false, confirm: false };
+export const NO_INPUT: Input = { moveX: 0, jumpHeld: false, jump: false, spit: false, slam: false, crit: false, mix: false, confirm: false };
 
 export interface GameEvent { type: string; n?: number; x?: number; y?: number; acid?: boolean }
 
@@ -58,12 +59,17 @@ export interface Game {
   difficulty: DifficultyName;
   diff: (typeof DIFFICULTY)[DifficultyName];
   menu: boolean; // set when the player asks for the start screen from the clear screen
-  mode: 'play' | 'clear';
+  mode: 'play' | 'choice' | 'clear'; // 'choice' is the paused Fizz Core card
+  choiceSel: 0 | 1; // 0 = mix now, 1 = keep in satchel
+  choiceArmed: boolean; // direction input counts only after the stick or keys were released once
+  choiceWait: number; // short delay before a confirm is accepted, so a held jump cannot skip the card
   time: number;
   player: Player;
   hearts: number;
   water: number;
-  hasCore: boolean;
+  hasCore: boolean; // the Fizz Core is in the satchel
+  mixed: boolean; // the tank currently holds acid instead of water
+  mixCd: number;
   slamCd: number;
   crit: number;
   kills: number;
@@ -88,6 +94,7 @@ export interface StartOptions {
   shots?: number;
   crit?: number;
   difficulty?: DifficultyName;
+  mixed?: boolean; // for the chalk start: begin on acid (default) or on water
 }
 
 const PW = 24, PH = 36;
@@ -121,6 +128,9 @@ export function createGame(seed = 1, opts: StartOptions = {}): Game {
     diff: DIFFICULTY[difficulty],
     menu: false,
     mode: 'play',
+    choiceSel: 0,
+    choiceArmed: false,
+    choiceWait: 0,
     time: 0,
     player: {
       x: LEVEL.spawn.x - PW / 2, y: LEVEL.spawn.y - PH, w: PW, h: PH, vx: 0, vy: 0, grounded: false,
@@ -130,6 +140,8 @@ export function createGame(seed = 1, opts: StartOptions = {}): Game {
     hearts: T.hearts,
     water: T.startShots,
     hasCore: false,
+    mixed: false,
+    mixCd: 0,
     slamCd: 0,
     crit: 0,
     kills: 0,
@@ -170,7 +182,7 @@ function applyStart(g: Game, o: StartOptions) {
     case 'boss': place(5340); g.cp = LEVEL.bossCheckpoint; g.entryWater = g.water; break;
     case 'chalk':
       place(6370); g.cp = LEVEL.chalkCheckpoint;
-      g.hasCore = true; g.boss.state = 'dead'; g.boss.gulps = T.bossGulps;
+      g.hasCore = true; g.mixed = o.mixed ?? true; g.boss.state = 'dead'; g.boss.gulps = T.bossGulps;
       break;
   }
 }
@@ -210,6 +222,20 @@ export function step(g: Game, inp: Input, dt: number = T.step): GameEvent[] {
     else if (inp.spit) g.menu = true;
     return ev;
   }
+  if (g.mode === 'choice') {
+    // The world is paused while the player decides what to do with the Fizz Core.
+    g.choiceWait = Math.max(0, g.choiceWait - dt);
+    if (Math.abs(inp.moveX) < 0.5) g.choiceArmed = true;
+    else if (g.choiceArmed) g.choiceSel = inp.moveX < 0 ? 0 : 1;
+    if (g.choiceWait > 0) return ev;
+    if (inp.mix) g.choiceSel = 0;
+    if (inp.confirm || inp.mix) {
+      g.mixed = g.choiceSel === 0;
+      g.mode = 'play';
+      ev.push({ type: g.mixed ? 'mix' : 'keep', acid: g.mixed });
+    }
+    return ev;
+  }
   g.time += dt;
   g.slamCd = Math.max(0, g.slamCd - dt);
   const solids = solidsOf(g);
@@ -244,9 +270,19 @@ function updatePlayer(g: Game, inp: Input, dt: number, solids: Rect[], ev: GameE
       g.water--;
       p.spitCd = T.spitCooldown;
       p.mouth = 0.15;
-      g.shots.push({ x: p.facing > 0 ? p.x + p.w : p.x - 12, y: p.y + 10, w: 12, h: 8, vx: p.facing * T.shotSpeed, acid: g.hasCore, left: T.shotRange });
-      ev.push({ type: 'spit', acid: g.hasCore });
+      g.shots.push({ x: p.facing > 0 ? p.x + p.w : p.x - 12, y: p.y + 10, w: 12, h: 8, vx: p.facing * T.shotSpeed, acid: g.mixed, left: T.shotRange });
+      ev.push({ type: 'spit', acid: g.mixed });
     } else ev.push({ type: 'empty' });
+  }
+
+  // Mix: swap the tank between water and acid. Needs the Fizz Core in the satchel.
+  g.mixCd = Math.max(0, g.mixCd - dt);
+  if (inp.mix) {
+    if (g.hasCore && g.mixCd <= 0) {
+      g.mixed = !g.mixed;
+      g.mixCd = T.mixGuard;
+      ev.push({ type: 'mix', acid: g.mixed });
+    } else if (!g.hasCore) ev.push({ type: 'deny' });
   }
 
   if (inp.slam && p.pause <= 0) {
@@ -409,7 +445,7 @@ function updateWorld(g: Game, dt: number, _solids: Rect[], ev: GameEvent[]) {
 
   if (g.barrel && !g.barrel.taken && overlap(p, g.barrel) && g.water < T.maxShots) {
     g.barrel.taken = true;
-    ev.push({ type: 'refill', n: refill(g), acid: g.hasCore });
+    ev.push({ type: 'refill', n: refill(g), acid: g.mixed });
   }
 
   // The arena door shuts behind the player and the fight starts.
@@ -427,6 +463,10 @@ function updateWorld(g: Game, dt: number, _solids: Rect[], ev: GameEvent[]) {
     g.arenaLocked = false;
     g.cp = LEVEL.chalkCheckpoint;
     refill(g);
+    g.mode = 'choice';
+    g.choiceSel = 0;
+    g.choiceArmed = false;
+    g.choiceWait = T.choiceDelay;
     ev.push({ type: 'core' });
   }
 
@@ -487,6 +527,11 @@ function updateShots(g: Game, dt: number, solids: Rect[], ev: GameEvent[]) {
     if (solids.some((r) => overlap(s, r))) { ev.push({ type: 'splash', x: s.x, y: s.y, acid: s.acid }); return false; }
     for (const h of g.hoppers) {
       if (!h.alive || !overlap(s, h)) continue;
+      if (s.acid) { // acid is the armor tool: no shove, the hopper just fizzes in place
+        h.hopT = Math.max(h.hopT, T.acidStun);
+        ev.push({ type: 'fizzle', x: cx(h), y: h.y });
+        return false;
+      }
       h.vx = Math.sign(s.vx) * T.shoveVx; h.shoved = true;
       if (h.grounded) { h.vy = -T.shoveVy; h.grounded = false; } // no juggling: airborne hits only push sideways
       ev.push({ type: 'shove', x: s.x, y: s.y, acid: s.acid });
@@ -506,7 +551,8 @@ function updateShots(g: Game, dt: number, solids: Rect[], ev: GameEvent[]) {
         c.armor++; c.flash = 0.25;
         ev.push({ type: 'acidHit', n: c.armor, x: cx(c), y: c.y + 10 });
         if (c.armor >= T.chalkHits) { c.hole = true; ev.push({ type: 'holeOpen', x: cx(c), y: c.y }); }
-      } else ev.push({ type: 'splash', x: s.x, y: s.y, acid: s.acid });
+      } else if (!s.acid && !c.hole) ev.push({ type: 'noReaction', x: cx(c), y: c.y }); // water does nothing to chalk
+      else ev.push({ type: 'splash', x: s.x, y: s.y, acid: s.acid });
       return false;
     }
     return true;
@@ -589,7 +635,7 @@ function contacts(g: Game, ev: GameEvent[]) {
     if (c.reusable || !c.used) {
       const got = refill(g);
       if (got > 0) c.used = true;
-      ev.push({ type: 'refill', n: got, acid: g.hasCore });
+      ev.push({ type: 'refill', n: got, acid: g.mixed });
     }
     c.bump = 0.25;
     bounce(c.y, 'slamHit', cx(c)); // no kill, no crit charge

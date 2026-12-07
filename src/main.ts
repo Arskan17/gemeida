@@ -18,6 +18,7 @@ const opts: StartOptions = {};
 if (q.has('start')) opts.start = q.get('start') as StartOptions['start'];
 if (q.has('shots')) opts.shots = Number(q.get('shots'));
 if (q.has('crit')) opts.crit = Number(q.get('crit'));
+if (q.has('mixed')) opts.mixed = q.get('mixed') !== '0';
 let seed = q.has('seed') ? Number(q.get('seed')) : (Date.now() % 100000);
 
 // The chosen difficulty is remembered between visits.
@@ -101,6 +102,7 @@ function bindingFor(pad: Gamepad | null): PadBinding | null {
   if (!bindings.has(pad.id)) {
     let b: PadBinding | null = null;
     try { b = JSON.parse(localStorage.getItem(PAD_STORE + pad.id) ?? 'null'); } catch { /* ignore */ }
+    if (b && !BIND_STEPS.every((st) => (b as PadBinding)[st.key])) b = null; // saved before a control was added: set up again
     bindings.set(pad.id, b);
   }
   return bindings.get(pad.id) ?? null;

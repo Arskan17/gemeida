@@ -154,6 +154,22 @@ test('boss: enter with three shots, land three, refill at the camel, finish, cor
   s.run((gg) => moveTo(gg, cx(gg.core!), 2), (gg) => gg.hasCore, 10);
   assert.ok(g.hasCore);
   assert.equal(g.water, Math.min(T.maxShots, water + 3), 'core adds three shots');
+  // Picking it up pauses on the choice card; nothing moves until the player decides.
+  assert.equal(g.mode, 'choice');
+  const t = g.time;
+  step(g, { ...NO_INPUT, spit: true, moveX: 1, confirm: true });
+  assert.equal(g.time, t, 'world is paused on the card');
+  assert.equal(g.shots.length, 0);
+  assert.equal(g.mode, 'choice', 'a held direction or an instant confirm does not skip the card');
+  assert.equal(g.choiceSel, 0, 'running into the core while holding right does not preselect Keep');
+  s.wait(0.5);
+  step(g, { ...NO_INPUT, moveX: 1 });
+  assert.equal(g.choiceSel, 1);
+  step(g, { ...NO_INPUT });
+  step(g, { ...NO_INPUT, moveX: -1 });
+  step(g, { ...NO_INPUT, confirm: true }); // "Mix now"
+  assert.equal(g.mode, 'play');
+  assert.ok(g.mixed);
   step(g, { ...NO_INPUT, spit: true });
   assert.ok(g.shots[0].acid, 'shots are now yellow acid');
   console.log(`  boss fight took ${g.time.toFixed(1)} s, hearts left ${g.hearts}, deaths ${g.deaths}`);
@@ -247,13 +263,14 @@ test('replay starts a fresh run, with keyboard or controller confirm', () => {
 
 test('input: keyboard and standard gamepad map to the same actions, presses fire once', () => {
   const pad = (pressed: number[], ax = 0) => ({ axes: [ax, 0], buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: pressed.includes(i) })) });
-  assert.deepEqual(readPad(pad([0, 1, 2, 3])), { moveX: 0, jump: true, slam: true, spit: true, crit: true, confirm: false });
+  assert.deepEqual(readPad(pad([0, 1, 2, 3])), { moveX: 0, jump: true, slam: true, spit: true, crit: true, mix: false, confirm: false });
   assert.equal(readPad(pad([], 0.2)).moveX, 0, 'stick deadzone');
   assert.equal(readPad(pad([], -0.9)).moveX, -0.9);
   assert.equal(readPad(pad([15])).moveX, 1, 'd-pad right');
   assert.equal(readPad(pad([14])).moveX, -1, 'd-pad left');
   const k = readKeys(new Set(['KeyD', 'Space', 'KeyJ', 'KeyK', 'KeyL']));
-  assert.deepEqual(k, { moveX: 1, jump: true, spit: true, slam: true, crit: true, confirm: false });
+  assert.deepEqual(k, { moveX: 1, jump: true, spit: true, slam: true, crit: true, mix: false, confirm: false });
+  assert.ok(readKeys(new Set(['KeyE'])).mix && readPad(pad([4])).mix && readPad(pad([5])).mix, 'E and the shoulder buttons mix');
   assert.equal(readKeys(new Set(['ArrowLeft'])).moveX, -1);
 
   const im = new InputMerger();
@@ -346,9 +363,68 @@ test('controller setup: a learned layout replaces the standard one; non-standard
   assert.deepEqual(activeSources(mk([], [-0.9, 0, -1, 0]), rest), [{ a: 0, dir: -1 }]);
   assert.deepEqual(activeSources(mk([7]), rest), [{ b: 7 }]);
   assert.deepEqual(activeSources(mk([], [0, 0, 1, 0]), rest), [{ a: 2, dir: 1 }], 'a trigger reported as an axis can be bound');
-  const binding = { left: { a: 0, dir: -1 as const }, right: { a: 0, dir: 1 as const }, jump: { b: 14 }, spit: { b: 5 }, slam: { b: 6 }, crit: { b: 7 }, confirm: { b: 12 } };
-  assert.deepEqual(readPad(mk([14, 6]), binding), { moveX: 0, jump: true, spit: false, slam: true, crit: false, confirm: false });
+  const binding = { left: { a: 0, dir: -1 as const }, right: { a: 0, dir: 1 as const }, jump: { b: 14 }, spit: { b: 5 }, slam: { b: 6 }, crit: { b: 7 }, mix: { b: 9 }, confirm: { b: 12 } };
+  assert.deepEqual(readPad(mk([14, 6]), binding), { moveX: 0, jump: true, spit: false, slam: true, crit: false, mix: false, confirm: false });
   assert.equal(readPad(mk([], [0.8, 0, -1, 0]), binding).moveX, 0.8);
   assert.equal(readPad(mk([0, 1, 2, 3]), binding).jump, false, 'standard indices no longer apply once learned');
   assert.equal(sourceValue(mk([5]), binding.spit), 1);
+});
+
+test('chemistry: keep the core in the satchel, switch any time, water and acid do different jobs', () => {
+  // Before the core, Mix does nothing.
+  const early = createGame(1);
+  assert.ok(step(early, { ...NO_INPUT, mix: true }).some((e) => e.type === 'deny'));
+  assert.ok(!early.mixed);
+
+  // "Keep in satchel": core owned, tank still water.
+  const g = createGame(1, { start: 'boss', shots: 8 });
+  const s = new Sim(g);
+  s.run(bossBot(), (gg) => gg.boss.state === 'dead', 120);
+  s.run((gg) => moveTo(gg, cx(gg.core!), 2), (gg) => gg.hasCore, 10);
+  s.wait(0.5);
+  step(g, { ...NO_INPUT, moveX: 1 });
+  assert.equal(g.choiceSel, 1);
+  step(g, { ...NO_INPUT, confirm: true });
+  assert.ok(g.hasCore && !g.mixed && g.mode === 'play', 'core in the satchel, tank is water');
+  const shots = g.water;
+  assert.ok(shots >= 3);
+
+  // Water on chalk: no reaction, armor untouched.
+  s.run((gg) => moveTo(gg, LEVEL.chalk.min - 150), (gg) => cx(gg.player) > LEVEL.chalk.min - 160, 10);
+  step(g, { ...NO_INPUT, moveX: 1, spit: true });
+  s.run(() => ({}), (gg) => gg.shots.length === 0, 3);
+  assert.equal(s.count('noReaction'), 1);
+  assert.equal(g.chalk.armor, 0);
+
+  // Mix toggles both ways and keeps the shot count.
+  const w = g.water;
+  step(g, { ...NO_INPUT, mix: true });
+  assert.ok(g.mixed); assert.equal(g.water, w);
+  s.wait(0.4);
+  step(g, { ...NO_INPUT, mix: true });
+  assert.ok(!g.mixed);
+  s.wait(0.4);
+
+  // A player who kept water can still mix here and finish the level.
+  assert.ok(s.run(chalkBot(), (gg) => gg.mode === 'clear', 60), 'mixed at the chalk sprite and cleared');
+  assert.equal(s.count('acidHit'), 3);
+});
+
+test('chemistry: acid fizzes a hopper in place, water shoves it', () => {
+  const acid = createGame(1, { start: 'pit' }); acid.hasCore = true; acid.mixed = true;
+  const sa = new Sim(acid), h = acid.hoppers[1];
+  sa.run(() => ({}), () => h.grounded, 2);
+  const x0 = h.x;
+  step(acid, { ...NO_INPUT, moveX: 1, spit: true });
+  sa.run(() => ({}), () => sa.count('fizzle') === 1, 3);
+  assert.equal(sa.count('fizzle'), 1);
+  assert.equal(sa.count('shove'), 0);
+  assert.ok(!h.shoved && Math.abs(h.x - x0) < 60 && h.hopT > 0.5, 'not shoved, stunned');
+  assert.ok(h.alive);
+
+  const water = createGame(1, { start: 'pit' });
+  const sw = new Sim(water);
+  step(water, { ...NO_INPUT, moveX: 1, spit: true });
+  sw.run(() => ({}), () => sw.count('shove') === 1, 3);
+  assert.equal(sw.count('shove'), 1);
 });

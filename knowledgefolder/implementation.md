@@ -19,7 +19,7 @@ npm test         # compiles, then runs the scripted playtests
 
 - Node comes from Homebrew (`brew install node`). The only dev dependencies are `typescript` and `@types/node`.
 - There is no bundler. `tsc` emits ES modules to `dist/`, and `index.html` loads `dist/src/main.js`. ES modules need http, so `npm start` uses `python3 -m http.server`.
-- Debug starts in the URL: `?start=pit|step|group|boss|chalk`, `&shots=3`, `&crit=10`, `&seed=7`, `&difficulty=easy|normal|hard`. Example: `/?start=boss&shots=3`. A `start` parameter skips the start screen.
+- Debug starts in the URL: `?start=pit|step|group|boss|chalk`, `&shots=3`, `&crit=10`, `&seed=7`, `&difficulty=easy|normal|hard`, `&mixed=0` (chalk start on water instead of acid). Example: `/?start=boss&shots=3`. A `start` parameter skips the start screen.
 - In the browser console, `gemeida.game` is the live game state, `gemeida.screen` is `title` or `game`, `gemeida.difficulty` the chosen setting, and `gemeida.T` the tuning object.
 - The folder is a git repository. The user asked on 2026-12-07 that every change be committed from then on.
 
@@ -32,6 +32,7 @@ npm test         # compiles, then runs the scripted playtests
 | Spit | J or X | X (button 2) |
 | Slam | K, S or Down | B (button 1) |
 | Critical slam | L or C | Y (button 3) |
+| Mix (water or acid) | E or M | LB or RB (buttons 4, 5) |
 | Start, and replay on the clear screen | Enter or Space | Start (button 9) or A |
 | Change difficulty on the start screen | A/D or arrows, or the mouse | Left stick or D-pad |
 | Controller setup on the start screen | G opens, Esc cancels | Opens by itself for a non-standard pad |
@@ -49,7 +50,7 @@ npm test         # compiles, then runs the scripted playtests
 | `src/render.ts` | All drawing and visual feedback |
 | `src/main.ts` | Browser entry: start screen state, fixed-step loop, wiring, mouse on the start screen, canvas sizing, debug URL parameters |
 | `test/bot.ts` | Scripted players (`routeBot`, `bossBot`, `chalkBot`, `moveTo`) |
-| `test/playtest.test.ts` | Twenty playtests that drive the real simulation |
+| `test/playtest.test.ts` | Twenty-two playtests that drive the real simulation |
 
 ## How it works, and why
 
@@ -75,7 +76,9 @@ npm test         # compiles, then runs the scripted playtests
 
 **Difficulty.** `createGame(seed, { difficulty })` stores the chosen row of `DIFFICULTY` on the game as `g.diff`. Six places in `game.ts` multiply an open timing value by it. Normal is all ones, so it is exactly the reference game. The choice is saved in `localStorage` under `gemeida.difficulty`.
 
-**Controller setup.** The user's Google Stadia controller over USB-C was reported by the browser with a non-standard layout: the stick worked, three face buttons did nothing, and A moved the player left (it arrived on the index the standard layout uses for D-pad left). Fixed button numbers cannot work for such pads, so the game learns the layout instead. On the start screen a pad whose `mapping` is not `standard` opens the setup automatically; G opens it for any pad; Esc cancels. The player presses seven controls in order (`BIND_STEPS` in `input.ts`), each stored as a button index or an axis direction, saved in `localStorage` under `gemeida.pad.<controller id>`. `readPad(pad, binding)` uses the learned layout when there is one. Without one, a non-standard pad gets standard face-button indices but no D-pad indices. The setup screen also prints what the pad is sending, which helps diagnose odd controllers.
+**Controller setup.** The user's Google Stadia controller over USB-C was reported by the browser with a non-standard layout: the stick worked, three face buttons did nothing, and A moved the player left (it arrived on the index the standard layout uses for D-pad left). Fixed button numbers cannot work for such pads, so the game learns the layout instead. On the start screen a pad whose `mapping` is not `standard` opens the setup automatically; G opens it for any pad; Esc cancels. The player presses eight controls in order (`BIND_STEPS` in `input.ts`), each stored as a button index or an axis direction, saved in `localStorage` under `gemeida.pad.<controller id>`. `readPad(pad, binding)` uses the learned layout when there is one. Without one, a non-standard pad gets standard face-button indices but no D-pad indices. The setup screen also prints what the pad is sending, which helps diagnose odd controllers.
+
+**Chemistry: satchel and mixing.** The user asked for more emphasis on chemistry and decided the rules (now in the game concept). `hasCore` means the Fizz Core is in the satchel; `mixed` means the tank holds acid. Picking up the core sets `mode = 'choice'`: `step()` returns early, so the world is paused while the card is up. Held directions are ignored until released once (`choiceArmed`) and confirm is ignored for `T.choiceDelay`, because a player usually runs into the core holding a direction. The Mix input toggles `mixed` when the core is owned. A shot's `acid` flag is taken from `mixed` at the moment of spitting, and `updateShots` branches on it: acid on a hopper stuns (`fizzle`), water on chalk does nothing (`noReaction`), water in the open mouth is a gulp. The HUD satchel, recipe label and pH strip, the choice card (`drawChoice`) and the lab scenery (`drawLab`) are all in `render.ts`. A saved controller layout that lacks a newly added control is discarded on load so the setup runs again.
 
 **Hint bubbles.** Sign text uses `{braces}` around the action and key, for example `` `Jump off the ledge, then {SLAM [K]} above the hopper` ``. `Renderer.rich` draws braced parts in the yellow key colour and a bold monospace font. The bindings bar and start screen use the same helper. The user asked for this so the key stands out from the sentence.
 
@@ -112,6 +115,7 @@ These were judgment calls made to finish the level. The user has played with the
 - A shot that hits an airborne hopper pushes it sideways only. Without this, rapid fire carried a hopper across a pit.
 - Hoppers killed before a death stay dead.
 - The opened chalk sprite stands still and does not hurt.
+- Chemistry details the user did not specify: Mix on E/M and the shoulder buttons, the 0.9 s acid stun on hoppers, the pH numbers shown (7 and 4), the wording on the card and pop-ups, and which lab equipment appears where.
 - The visual style: twilight palette, pink player, pop-up words, hit-pause.
 - The start screen, and "Menu" on the clear screen. The user asked for a start screen; its exact content is a first version.
 - The difficulty slider with three notches. The user said "maybe also difficulty slider". It scales only timing values the concept leaves open, so every adopted number is the same at each setting:
@@ -136,6 +140,8 @@ These were judgment calls made to finish the level. The user has played with the
 - Pits up to about 100 px wide are comfortably jumpable (a full running jump covers about 154 px and rises 122 px).
 - The tests refer to hoppers by index: 0 is the opening hopper, 1 the pit hopper, 3 the step hopper, 10 to 14 the crit group. Reordering breaks them.
 - World hint signs and their positions are in `Renderer.draw`.
+
+**Adding a new solution or core.** Today there is one core and a boolean `mixed`. A second core means turning `mixed` into a selected solution (for example an index into the satchel), giving each solution its colour, pH and recipe label, and extending the branches in `updateShots` that decide what a shot does to each target. Mix would then cycle through the satchel.
 
 **Adding a new enemy or pickup.** Add its state to `Game`, update it in `step()`, handle contact in `contacts()`, emit events, add a sound case in `audio.ts`, draw it in `render.ts`, and write a playtest with a debug start.
 

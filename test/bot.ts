@@ -130,7 +130,9 @@ export function bossBot(o: BossBotOptions = {}): Policy {
 export function chalkBot(): Policy {
   return (g) => {
     const p = g.player, c = g.chalk;
+    if (g.mode === 'choice') return { confirm: true }; // default choice on the core card: mix now
     if (c.dead) return moveTo(g, LEVEL.exitX + 60);
+    if (!g.mixed) return { mix: true }; // water does nothing to chalk
     const stand = LEVEL.chalk.min - 150;
     if (cx(p) < stand - 8) return moveTo(g, stand);
     if (c.hole) return g.slamCd <= 0 && p.state === 'normal' ? { slam: true } : {};

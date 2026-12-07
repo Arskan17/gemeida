@@ -13,7 +13,7 @@ Use TypeScript compiled to JavaScript for v1. A small fixed-step loop handles mo
 
 ## Movement and controls
 
-Keep mechanics and physics simple enough for a lightweight 2D platformer. Movement needs gravity, predictable jump and rebound arcs, and basic collision checks for platforms, sprites, and shots. Target desktop browsers with full keyboard and controller support, including replay. Jump, spit, slam, and critical slam have distinct inputs. The player can steer freely in midair and spit horizontally in the direction they face, even during a rebound.
+Keep mechanics and physics simple enough for a lightweight 2D platformer. Movement needs gravity, predictable jump and rebound arcs, and basic collision checks for platforms, sprites, and shots. Target desktop browsers with full keyboard and controller support, including replay. Jump, spit, slam, critical slam, and mix have distinct inputs. The player can steer freely in midair and spit horizontally in the direction they face, even during a rebound.
 
 ## Level themes
 
@@ -35,7 +35,11 @@ A player who arrives with three shots can land all three and see the belly line 
 
 ## Fizz Core and chalk armor
 
-Collecting the Fizz Core adds three shots of water to the tank, up to the ten-shot cap. The core stays with the player and automatically mixes the water into a new acidic solution for the rest of the level, including later refills. The chemistry inspiration is carbon dioxide dissolved in water, which forms some carbonic acid. The core pigments the bubbly solution yellow. Pressing shoot makes the player vomit one shot of the mixed liquid. Just beyond the boss arena, a sprite wears chalk armor. On the first two successful hits with the yellow solution, the chalk bubbles and clusters of pixels flake away. The third hit opens a visible hole in the armor, and a prompt over the hole shows the slam button. Once the slam is ready, pressing the slam button automatically targets the exposed sprite and lands the hit through the hole. Keep a refill accessible in case any shots miss. After earning the core, a player who loses all three hearts retries at the chalk encounter with the core and enough water for three shots. Landing the slam opens the exit, leading to a level-clear screen with a replay button.
+Collecting the Fizz Core adds three shots to the tank, up to the ten-shot cap, and puts the core in the player's satchel. The game pauses on a card that explains the chemistry: carbon dioxide dissolved in water forms some carbonic acid. The player chooses to mix the core into the tank now, or to keep it in the satchel and stay on water. From then on a mix button switches the tank between water and the acidic solution at any time, including after later refills. The tank holds one liquid at a time, and mixing converts all of it. The core pigments the bubbly solution yellow. Pressing shoot makes the player vomit one shot of whatever the tank holds.
+
+Water and acid have different jobs. Water shoves hoppers and is what the Slime Monster gulps. Acid erodes armor and does not shove: a hopper hit by acid fizzes and holds still for a moment. The HUD shows the satchel, the recipe of the liquid in the tank, and a pH strip. Hits show the reaction in plain words, such as "chalk + acid = fizz!" with rising carbon dioxide bubbles, or "no reaction". Lab equipment (pipes, vats, flasks) stands in the scenery from the approach to the arena through to the exit.
+
+Just beyond the boss arena, a sprite wears chalk armor. Water splashes off it with no reaction. On the first two successful hits with the yellow solution, the chalk bubbles and clusters of pixels flake away. The third hit opens a visible hole in the armor, and a prompt over the hole shows the slam button. Once the slam is ready, pressing the slam button automatically targets the exposed sprite and lands the hit through the hole. Keep a refill accessible in case any shots miss. After earning the core, a player who loses all three hearts retries at the chalk encounter with the core and enough water for three shots. Landing the slam opens the exit, leading to a level-clear screen with a replay button.
 
 ## Slams and critical hits
 

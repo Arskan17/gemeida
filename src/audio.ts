@@ -62,6 +62,10 @@ export class Sfx {
       case 'acidHit':
         for (let i = 0; i < 7; i++) this.tone(1400 + Math.random() * 1600, 0.05, { delay: Math.random() * 0.3, gain: 0.07 });
         break;
+      case 'mix': for (let i = 0; i < 6; i++) this.tone((e.acid ? 500 : 900) + (e.acid ? 1 : -1) * i * 130 + Math.random() * 60, 0.07, { delay: i * 0.05, gain: 0.09 }); break;
+      case 'keep': this.tone(392, 0.1, { gain: 0.1 }); this.tone(330, 0.14, { delay: 0.09, gain: 0.1 }); break;
+      case 'noReaction': this.tone(150, 0.09, { gain: 0.1 }); break;
+      case 'fizzle': for (let i = 0; i < 4; i++) this.tone(1600 + Math.random() * 1200, 0.04, { delay: Math.random() * 0.2, gain: 0.04 }); break;
       case 'holeOpen': this.tone(880, 0.12, { delay: 0.3, gain: 0.12 }); this.tone(1320, 0.22, { delay: 0.42, gain: 0.12 }); break;
       case 'holeSlam': this.tone(220, 0.5, { to: 55, gain: 0.3 }); this.tone(1047, 0.3, { delay: 0.1, gain: 0.1 }); break;
       // A critical landing is a low downward pitch sweep.

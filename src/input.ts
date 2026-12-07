@@ -3,8 +3,8 @@ import type { Input } from './game.js';
 
 export type Device = 'keyboard' | 'gamepad';
 
-export interface Actions { moveX: number; jump: boolean; spit: boolean; slam: boolean; crit: boolean; confirm: boolean }
-const NONE: Actions = { moveX: 0, jump: false, spit: false, slam: false, crit: false, confirm: false };
+export interface Actions { moveX: number; jump: boolean; spit: boolean; slam: boolean; crit: boolean; mix: boolean; confirm: boolean }
+const NONE: Actions = { moveX: 0, jump: false, spit: false, slam: false, crit: false, mix: false, confirm: false };
 
 export const KEYS: Record<string, keyof Actions | 'left' | 'right'> = {
   KeyA: 'left', ArrowLeft: 'left',
@@ -13,13 +13,14 @@ export const KEYS: Record<string, keyof Actions | 'left' | 'right'> = {
   KeyJ: 'spit', KeyX: 'spit',
   KeyK: 'slam', KeyS: 'slam', ArrowDown: 'slam',
   KeyL: 'crit', KeyC: 'crit',
+  KeyE: 'mix', KeyM: 'mix',
   Enter: 'confirm',
 };
 
 // Labels shown in prompts.
-export const GLYPHS: Record<Device, { jump: string; spit: string; slam: string; crit: string; confirm: string; move: string }> = {
-  keyboard: { jump: 'Space', spit: 'J', slam: 'K', crit: 'L', confirm: 'Enter', move: 'A/D' },
-  gamepad: { jump: 'A', spit: 'X', slam: 'B', crit: 'Y', confirm: 'Start', move: 'Stick' },
+export const GLYPHS: Record<Device, { jump: string; spit: string; slam: string; crit: string; mix: string; confirm: string; move: string }> = {
+  keyboard: { jump: 'Space', spit: 'J', slam: 'K', crit: 'L', mix: 'E', confirm: 'Enter', move: 'A/D' },
+  gamepad: { jump: 'A', spit: 'X', slam: 'B', crit: 'Y', mix: 'LB', confirm: 'Start', move: 'Stick' },
 };
 
 export function readKeys(down: Set<string>): Actions {
@@ -38,7 +39,7 @@ export interface PadLike { id?: string; mapping?: string; axes: readonly number[
 
 // A learned input: a button index, or one direction of an axis.
 export type Source = { b: number } | { a: number; dir: 1 | -1 };
-export interface PadBinding { left: Source; right: Source; jump: Source; spit: Source; slam: Source; crit: Source; confirm: Source }
+export interface PadBinding { left: Source; right: Source; jump: Source; spit: Source; slam: Source; crit: Source; mix: Source; confirm: Source }
 
 // The controller setup asks for these in order.
 export const BIND_STEPS: { key: keyof PadBinding; ask: string }[] = [
@@ -48,6 +49,7 @@ export const BIND_STEPS: { key: keyof PadBinding; ask: string }[] = [
   { key: 'spit', ask: 'Press X  (Spit)' },
   { key: 'slam', ask: 'Press B  (Slam)' },
   { key: 'crit', ask: 'Press Y  (Critical slam)' },
+  { key: 'mix', ask: 'Press a shoulder button  (Mix)' },
   { key: 'confirm', ask: 'Press Start / Menu' },
 ];
 
@@ -71,14 +73,14 @@ export function activeSources(pad: PadLike, restAxes: readonly number[]): Source
 }
 
 // With a learned binding, use it. Otherwise standard mapping: A=0 jump, B=1 slam, X=2 spit, Y=3 crit,
-// Start=9 confirm, D-pad 14/15, left stick axis 0. A pad the browser reports as non-standard has no
+// LB/RB=4/5 mix, Start=9 confirm, D-pad 14/15, left stick axis 0. A pad the browser reports as non-standard has no
 // reliable D-pad indices, so those are ignored until the pad has been set up.
 export function readPad(pad: PadLike | null | undefined, binding?: PadBinding | null): Actions {
   if (!pad) return { ...NONE };
   if (binding) {
     const on = (s: Source) => sourceValue(pad, s) > 0.5;
     const m = sourceValue(pad, binding.right) - sourceValue(pad, binding.left);
-    return { moveX: Math.abs(m) > 0.3 ? Math.max(-1, Math.min(1, m)) : 0, jump: on(binding.jump), spit: on(binding.spit), slam: on(binding.slam), crit: on(binding.crit), confirm: on(binding.confirm) };
+    return { moveX: Math.abs(m) > 0.3 ? Math.max(-1, Math.min(1, m)) : 0, jump: on(binding.jump), spit: on(binding.spit), slam: on(binding.slam), crit: on(binding.crit), mix: on(binding.mix), confirm: on(binding.confirm) };
   }
   const b = (i: number) => pressed(pad, i);
   const ax = pad.axes[0] ?? 0;
@@ -87,10 +89,10 @@ export function readPad(pad: PadLike | null | undefined, binding?: PadBinding | 
     if (b(14)) moveX = -1;
     if (b(15)) moveX = 1;
   }
-  return { moveX, jump: b(0), slam: b(1), spit: b(2), crit: b(3), confirm: b(9) };
+  return { moveX, jump: b(0), slam: b(1), spit: b(2), crit: b(3), mix: b(4) || b(5), confirm: b(9) };
 }
 
-const active = (a: Actions) => a.moveX !== 0 || a.jump || a.spit || a.slam || a.crit || a.confirm;
+const active = (a: Actions) => a.moveX !== 0 || a.jump || a.spit || a.slam || a.crit || a.mix || a.confirm;
 
 // Turns held states into the sim's Input. Presses are latched until a physics step consumes them,
 // so a press is never lost on a frame that runs zero steps or doubled on a frame that runs two.
@@ -98,7 +100,7 @@ export class InputMerger {
   device: Device = 'keyboard';
   private prev: Actions = { ...NONE };
   private held: Actions = { ...NONE };
-  private latch = { jump: false, spit: false, slam: false, crit: false, confirm: false };
+  private latch = { jump: false, spit: false, slam: false, crit: false, mix: false, confirm: false };
 
   poll(keys: Actions, pad: Actions) {
     if (active(pad)) this.device = 'gamepad';
@@ -109,9 +111,10 @@ export class InputMerger {
       spit: keys.spit || pad.spit,
       slam: keys.slam || pad.slam,
       crit: keys.crit || pad.crit,
+      mix: keys.mix || pad.mix,
       confirm: keys.confirm || pad.confirm,
     };
-    for (const k of ['jump', 'spit', 'slam', 'crit', 'confirm'] as const) {
+    for (const k of ['jump', 'spit', 'slam', 'crit', 'mix', 'confirm'] as const) {
       if (now[k] && !this.prev[k]) this.latch[k] = true;
     }
     this.prev = now;
@@ -124,10 +127,10 @@ export class InputMerger {
     const out: Input = {
       moveX: this.held.moveX,
       jumpHeld: this.held.jump,
-      jump: l.jump, spit: l.spit, slam: l.slam, crit: l.crit,
+      jump: l.jump, spit: l.spit, slam: l.slam, crit: l.crit, mix: l.mix,
       confirm: l.confirm || l.jump, // jump also confirms on the level-clear screen
     };
-    this.latch = { jump: false, spit: false, slam: false, crit: false, confirm: false };
+    this.latch = { jump: false, spit: false, slam: false, crit: false, mix: false, confirm: false };
     return out;
   }
 

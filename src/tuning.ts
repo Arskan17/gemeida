@@ -44,6 +44,9 @@ export const T = {
   shoveVx: 320,
   shoveVy: 260,
   chalkRetryShots: 3,
+  acidStun: 0.9, // acid does not shove a hopper; it fizzes and holds still this long
+  choiceDelay: 0.4, // the core card ignores confirm for this long after it opens
+  mixGuard: 0.3, // minimum time between two mixes
 
   // Hopper
   hopVx: 130,
