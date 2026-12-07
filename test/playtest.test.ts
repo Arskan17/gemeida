@@ -333,3 +333,22 @@ for (const d of ['easy', 'hard'] as const) {
     assert.ok(clear, `${d}: level clear`);
   });
 }
+
+test('controller setup: a learned layout replaces the standard one; non-standard pads ignore D-pad indices', async () => {
+  const { activeSources, sourceValue } = await import('../src/input.js');
+  const mk = (pressed: number[], axes = [0, 0, -1, 0], mapping = '') => ({ id: 'odd pad', mapping, axes, buttons: Array.from({ length: 20 }, (_, i) => ({ pressed: pressed.includes(i), value: pressed.includes(i) ? 1 : 0 })) });
+  // The bug report: on a non-standard pad, a face button landed on index 14 and moved the player left.
+  assert.equal(readPad(mk([14])).moveX, 0);
+  assert.equal(readPad(mk([14], [0, 0], 'standard')).moveX, -1);
+  // Learning: resting trigger axis at -1 is not an input; a pushed stick and a pressed button are.
+  const rest = [0, 0, -1, 0];
+  assert.deepEqual(activeSources(mk([]), rest), []);
+  assert.deepEqual(activeSources(mk([], [-0.9, 0, -1, 0]), rest), [{ a: 0, dir: -1 }]);
+  assert.deepEqual(activeSources(mk([7]), rest), [{ b: 7 }]);
+  assert.deepEqual(activeSources(mk([], [0, 0, 1, 0]), rest), [{ a: 2, dir: 1 }], 'a trigger reported as an axis can be bound');
+  const binding = { left: { a: 0, dir: -1 as const }, right: { a: 0, dir: 1 as const }, jump: { b: 14 }, spit: { b: 5 }, slam: { b: 6 }, crit: { b: 7 }, confirm: { b: 12 } };
+  assert.deepEqual(readPad(mk([14, 6]), binding), { moveX: 0, jump: true, spit: false, slam: true, crit: false, confirm: false });
+  assert.equal(readPad(mk([], [0.8, 0, -1, 0]), binding).moveX, 0.8);
+  assert.equal(readPad(mk([0, 1, 2, 3]), binding).jump, false, 'standard indices no longer apply once learned');
+  assert.equal(sourceValue(mk([5]), binding.spit), 1);
+});

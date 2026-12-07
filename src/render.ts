@@ -650,7 +650,7 @@ export class Renderer {
   }
 
   // Start screen: the opening scene behind a tint, the name, the difficulty slider and the start button.
-  drawTitle(g: Game, dt: number, device: Device, difficulty: number) {
+  drawTitle(g: Game, dt: number, device: Device, difficulty: number, pad: { id: string; learned: boolean; standard: boolean } | null) {
     const ctx = this.ctx, glyph = GLYPHS[device];
     this.draw(g, dt, device);
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
@@ -689,7 +689,31 @@ export class Renderer {
     const lw = this.rich(line, 0, 0, 15, 'left', false) + 36;
     ctx.fillStyle = C.panel; ctx.beginPath(); ctx.roundRect(VIEW_W / 2 - lw / 2, 446, lw, 34, 17); ctx.fill();
     this.rich(line, VIEW_W / 2, 468, 15);
-    this.rich(`{${glyph.move}} changes difficulty`, VIEW_W / 2, 506, 13);
+    this.rich(`{${glyph.move}} changes difficulty`, VIEW_W / 2, 504, 13);
+    if (pad) {
+      const state = pad.learned ? 'set up' : pad.standard ? 'standard layout' : 'not set up';
+      this.rich(`Controller ${state}.  {[G]} controller setup`, VIEW_W / 2, 526, 13);
+    }
+  }
+
+  // Controller setup overlay: asks for one control at a time and shows what the pad is sending.
+  drawRemap(ask: string, step: number, total: number, seeing: string, padId: string) {
+    const ctx = this.ctx;
+    ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    ctx.fillStyle = 'rgba(29,15,58,0.94)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    this.outlined('CONTROLLER SETUP', VIEW_W / 2, 110, C.acid, 40);
+    this.outlined(padId.length > 60 ? padId.slice(0, 60) + '...' : padId, VIEW_W / 2, 146, C.dim, 13);
+    this.outlined(`Step ${step + 1} of ${total}`, VIEW_W / 2, 210, C.dim, 18);
+    const k = 1 + Math.sin(this.t * 5) * 0.03;
+    ctx.save(); ctx.translate(VIEW_W / 2, 270); ctx.scale(k, k);
+    this.outlined(ask, 0, 0, '#ffffff', 38);
+    ctx.restore();
+    for (let i = 0; i < total; i++) {
+      ctx.fillStyle = C.out; ctx.beginPath(); ctx.arc(VIEW_W / 2 + (i - (total - 1) / 2) * 30, 330, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = i < step ? C.slime : i === step ? C.acid : '#4a3a66'; ctx.beginPath(); ctx.arc(VIEW_W / 2 + (i - (total - 1) / 2) * 30, 330, 7, 0, Math.PI * 2); ctx.fill();
+    }
+    this.outlined(seeing ? `Controller is sending: ${seeing}` : 'Release everything, then press the control once', VIEW_W / 2, 390, seeing ? C.water : C.dim, 16);
+    this.rich('{[Esc]} cancel on the keyboard', VIEW_W / 2, 470, 14);
   }
 
   private drawClear(g: Game, glyph: (typeof GLYPHS)[Device], dt: number) {

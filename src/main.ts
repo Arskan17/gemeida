@@ -1,7 +1,7 @@
 // Browser entry: start screen, fixed-step loop, input wiring, audio and drawing.
 import { createGame, step, replay, Game, StartOptions } from './game.js';
 import { T, DIFFICULTY_ORDER } from './tuning.js';
-import { InputMerger, readKeys, readPad, KEYS } from './input.js';
+import { InputMerger, readKeys, readPad, KEYS, PadBinding, Source, BIND_STEPS, activeSources } from './input.js';
 import { Sfx } from './audio.js';
 import { Renderer, TITLE_UI } from './render.js';
 import { VIEW_W, VIEW_H } from './level.js';
@@ -45,13 +45,16 @@ function startGame() {
   get game() { return game; },
   get screen() { return screen; },
   get difficulty() { return DIFFICULTY_ORDER[difficulty]; },
+  get remapStep() { return remap ? remap.step : -1; },
   T,
 };
 
 window.addEventListener('keydown', (e) => {
   if (KEYS[e.code]) e.preventDefault();
-  keys.add(e.code);
   sfx.unlock();
+  if (remap) { if (e.code === 'Escape') cancelRemap(); return; }
+  if (screen === 'title' && e.code === 'KeyG') { const pad = firstPad(); if (pad) startRemap(pad); return; }
+  keys.add(e.code);
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
@@ -89,6 +92,56 @@ function fitCanvas() {
   renderer.scale = canvas.width / VIEW_W;
 }
 
+// Controller setup: the player presses each control once and the game learns that pad's layout.
+// Learned layouts are stored per controller id.
+const PAD_STORE = 'gemeida.pad.';
+const bindings = new Map<string, PadBinding | null>();
+function bindingFor(pad: Gamepad | null): PadBinding | null {
+  if (!pad) return null;
+  if (!bindings.has(pad.id)) {
+    let b: PadBinding | null = null;
+    try { b = JSON.parse(localStorage.getItem(PAD_STORE + pad.id) ?? 'null'); } catch { /* ignore */ }
+    bindings.set(pad.id, b);
+  }
+  return bindings.get(pad.id) ?? null;
+}
+let remap: { padId: string; step: number; rest: number[]; armed: boolean; stuck: number; got: Partial<PadBinding> } | null = null;
+let settle: number[] | null = null;
+const skipped = new Set<string>(); // pads whose automatic setup was cancelled this session
+function startRemap(pad: Gamepad) {
+  remap = { padId: pad.id, step: 0, rest: [...pad.axes], armed: false, stuck: 0, got: {} };
+  keys.clear();
+}
+function cancelRemap() { if (remap) skipped.add(remap.padId); remap = null; }
+function updateRemap(pad: Gamepad | null): Source[] {
+  if (!remap) return [];
+  if (!pad || pad.id !== remap.padId) { remap = null; return []; }
+  const active = activeSources(pad, remap.rest);
+  // Everything must be released before the next control is learned, so one press never counts twice.
+  if (!remap.armed) {
+    if (active.length === 0) remap.armed = true;
+    // A stick that was held when the setup began would leave a wrong resting value; re-take it after a moment.
+    else if (active.every((s) => 'a' in s) && ++remap.stuck > 90) { remap.rest = [...pad.axes]; remap.stuck = 0; }
+    return active;
+  }
+  remap.stuck = 0;
+  if (active.length === 0) return active;
+  remap.got[BIND_STEPS[remap.step].key] = active[0];
+  remap.armed = false;
+  remap.step++;
+  sfx.play({ type: 'checkpoint' });
+  if (remap.step >= BIND_STEPS.length) {
+    const done = remap.got as PadBinding;
+    bindings.set(remap.padId, done);
+    try { localStorage.setItem(PAD_STORE + remap.padId, JSON.stringify(done)); } catch { /* private mode */ }
+    settle = remap.rest; // the last press must be released before it counts as game input
+    remap = null;
+    sfx.play({ type: 'core' });
+  }
+  return active;
+}
+const describe = (s: Source) => ('b' in s ? `button ${s.b}` : `axis ${s.a} ${s.dir > 0 ? '+' : '-'}`);
+
 let last = performance.now();
 let acc = 0;
 let lastDir = 0;
@@ -97,9 +150,24 @@ function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
 
-  input.poll(readKeys(keys), readPad(firstPad()));
-  if (input.anyPressed) sfx.unlock();
+  const pad = firstPad();
   fitCanvas();
+  if (remap) {
+    const active = updateRemap(pad);
+    if (remap) {
+      input.poll(readKeys(keys), readPad(null));
+      input.consume();
+      renderer.drawTitle(game, dt, input.device, difficulty, null);
+      renderer.drawRemap(BIND_STEPS[remap.step].ask, remap.step, BIND_STEPS.length, active.map(describe).join(', '), remap.padId);
+      requestAnimationFrame(frame);
+      return;
+    }
+  }
+  if (settle && (!pad || activeSources(pad, settle).length === 0)) settle = null;
+  input.poll(readKeys(keys), settle ? readPad(null) : readPad(pad, bindingFor(pad)));
+  if (input.anyPressed) sfx.unlock();
+  // A pad the browser reports with a non-standard layout gets the setup automatically, once.
+  if (screen === 'title' && pad && pad.mapping !== 'standard' && !bindingFor(pad) && !skipped.has(pad.id)) startRemap(pad);
 
   if (screen === 'title') {
     // Left/right moves the slider one notch per press; jump or confirm starts.
@@ -108,7 +176,7 @@ function frame(now: number) {
     if (dir !== 0 && dir !== lastDir) setDifficulty(difficulty + dir);
     lastDir = dir;
     if (inp.confirm) startGame();
-    renderer.drawTitle(game, dt, input.device, difficulty);
+    renderer.drawTitle(game, dt, input.device, difficulty, pad ? { id: pad.id, learned: !!bindingFor(pad), standard: pad.mapping === 'standard' } : null);
     requestAnimationFrame(frame);
     return;
   }

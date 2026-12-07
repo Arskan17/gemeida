@@ -34,6 +34,7 @@ npm test         # compiles, then runs the scripted playtests
 | Critical slam | L or C | Y (button 3) |
 | Start, and replay on the clear screen | Enter or Space | Start (button 9) or A |
 | Change difficulty on the start screen | A/D or arrows, or the mouse | Left stick or D-pad |
+| Controller setup on the start screen | G opens, Esc cancels | Opens by itself for a non-standard pad |
 | Back to the start screen from the clear screen | J or X | X |
 
 ## Code map
@@ -48,7 +49,7 @@ npm test         # compiles, then runs the scripted playtests
 | `src/render.ts` | All drawing and visual feedback |
 | `src/main.ts` | Browser entry: start screen state, fixed-step loop, wiring, mouse on the start screen, canvas sizing, debug URL parameters |
 | `test/bot.ts` | Scripted players (`routeBot`, `bossBot`, `chalkBot`, `moveTo`) |
-| `test/playtest.test.ts` | Nineteen playtests that drive the real simulation |
+| `test/playtest.test.ts` | Twenty playtests that drive the real simulation |
 
 ## How it works, and why
 
@@ -73,6 +74,8 @@ npm test         # compiles, then runs the scripted playtests
 **Start screen.** `main.ts` holds a `screen` state, `title` or `game`. On `title` the simulation is not stepped; `Renderer.drawTitle` draws the opening scene under a tint with the name, slider and start button. The layout numbers live in `TITLE_UI` in `render.ts` and `main.ts` uses the same numbers for mouse hit-testing. Why outside the simulation: the title is browser UI, and keeping it out means every test still starts directly in play. From the clear screen, confirm sets `game.restart` (replay, same difficulty) and spit sets `game.menu` (back to the start screen).
 
 **Difficulty.** `createGame(seed, { difficulty })` stores the chosen row of `DIFFICULTY` on the game as `g.diff`. Six places in `game.ts` multiply an open timing value by it. Normal is all ones, so it is exactly the reference game. The choice is saved in `localStorage` under `gemeida.difficulty`.
+
+**Controller setup.** The user's Google Stadia controller over USB-C was reported by the browser with a non-standard layout: the stick worked, three face buttons did nothing, and A moved the player left (it arrived on the index the standard layout uses for D-pad left). Fixed button numbers cannot work for such pads, so the game learns the layout instead. On the start screen a pad whose `mapping` is not `standard` opens the setup automatically; G opens it for any pad; Esc cancels. The player presses seven controls in order (`BIND_STEPS` in `input.ts`), each stored as a button index or an axis direction, saved in `localStorage` under `gemeida.pad.<controller id>`. `readPad(pad, binding)` uses the learned layout when there is one. Without one, a non-standard pad gets standard face-button indices but no D-pad indices. The setup screen also prints what the pad is sending, which helps diagnose odd controllers.
 
 **Hint bubbles.** Sign text uses `{braces}` around the action and key, for example `` `Jump off the ledge, then {SLAM [K]} above the hopper` ``. `Renderer.rich` draws braced parts in the yellow key colour and a bold monospace font. The bindings bar and start screen use the same helper. The user asked for this so the key stands out from the sentence.
 
@@ -147,7 +150,8 @@ A reasonable path: turn `LEVEL` into a `LevelDef` type, store the current level 
 
 ## Known gaps
 
-- No physical controller test. The mapping is tested with simulated gamepad objects only.
+- The builder cannot press a physical controller. The standard mapping and the controller setup are tested with simulated gamepad objects, including a non-standard one in a real browser. Whether the setup fixes the user's Stadia controller is unconfirmed until they report back.
+- A D-pad that the browser reports as a single hat-switch axis cannot be learned by the setup; the stick can.
 - Audio has not been listened to by the builder.
 - Keyboard and controller only; no touch input.
 - No pause or music.
