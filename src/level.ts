@@ -7,6 +7,13 @@ export const VIEW_W = 960;
 export const VIEW_H = 540;
 export const WORLD_W = 7000;
 
+// Scenery only: the slime trail that leads to the Slime Monster. It never affects movement.
+// The ground trail starts `thin` and reaches `full` thickness (px) at `fullAt`;
+// jelly ropes hang from the ceiling from `ropesFrom` to the arena door, no lower than `ropeMaxY`.
+export const SLIME = { thin: 4, full: 14, fullAt: 4600, ropesFrom: 1200, ropeMaxY: 150 };
+export const slimeTrail = (x: number): number =>
+  SLIME.thin + (SLIME.full - SLIME.thin) * Math.max(0, Math.min(1, x / SLIME.fullAt));
+
 const ground = (x1: number, x2: number, top = GROUND): Rect => ({ x: x1, y: top, w: x2 - x1, h: 700 - top });
 
 export const LEVEL = {

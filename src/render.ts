@@ -2,7 +2,7 @@
 import type { Game, GameEvent, Hopper } from './game.js';
 import { solidsOf } from './game.js';
 import { T, DIFFICULTY, DIFFICULTY_ORDER } from './tuning.js';
-import { LEVEL, GROUND, VIEW_W, VIEW_H, WORLD_W } from './level.js';
+import { LEVEL, GROUND, VIEW_W, VIEW_H, WORLD_W, SLIME, slimeTrail } from './level.js';
 import { GLYPHS, Device } from './input.js';
 
 // Palette and feel values. Change freely.
@@ -214,6 +214,7 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(x + w / 2, len, w / 2 + 1.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = C.slime; ctx.fillRect(x + 1.5, 0, w * 0.35, len - 2);
     }
+    this.drawJelly(visible);
 
     // Pits read as dark holes, not as more scenery.
     const pit = ctx.createLinearGradient(0, GROUND, 0, VIEW_H);
@@ -245,6 +246,7 @@ export class Renderer {
       ctx.fillStyle = C.grass; ctx.fillRect(s.x, s.y, s.w, 8);
       ctx.fillStyle = C.grassLight; ctx.fillRect(s.x, s.y, s.w, 2.5);
     }
+    this.drawSlimeTrail(cam);
 
     this.drawDecor(visible);
 
@@ -354,6 +356,85 @@ export class Renderer {
       }
       ctx.lineTo(VIEW_W, VIEW_H); ctx.fill();
     });
+  }
+
+  // Scenery clue: ropes of jelly sag from the ceiling, more and thicker toward the arena,
+  // and a slime arch hangs over the arena doorway. Drawn behind the ground and every sprite.
+  private drawJelly(visible: (x: number, pad?: number) => boolean) {
+    const ctx = this.ctx, end = LEVEL.arena.x1;
+    ctx.lineCap = 'round';
+    for (let a = SLIME.ropesFrom; a < end - 240; a += 150) {
+      const k = a / end;
+      if (a > SLIME.ropesFrom && hash(a + 3) > k * 1.6 + 0.1) continue; // the first rope always hangs
+      const span = 110 + hash(a) * 120;
+      if (!visible(a + span / 2, 80 + span)) continue;
+      const w = 4 + k * 7;
+      const sag = Math.min(SLIME.ropeMaxY - w - 6, 50 + k * 110 * (0.5 + hash(a + 1))) + Math.sin(this.t * 1.2 + a) * 4;
+      const mx = a + span / 2 + Math.sin(this.t * 0.9 + a) * 4;
+      // The control point sits at twice the sag, so the curve's lowest point is at `sag`.
+      ctx.strokeStyle = C.slimeDark; ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(a, -4); ctx.quadraticCurveTo(mx, sag * 2, a + span, -4); ctx.stroke();
+      ctx.strokeStyle = C.slime; ctx.lineWidth = w * 0.35;
+      ctx.beginPath(); ctx.moveTo(a, -4 - w * 0.2); ctx.quadraticCurveTo(mx, sag * 2 - w * 0.4, a + span, -4 - w * 0.2); ctx.stroke();
+      ctx.fillStyle = C.slimeDark; ctx.beginPath(); ctx.arc(mx, sag + w * 0.3, w * 0.75, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.slime; ctx.beginPath(); ctx.arc(mx - w * 0.2, sag + w * 0.1, w * 0.25, 0, Math.PI * 2); ctx.fill();
+    }
+    // Arch over the doorway: short strands in the middle, long ones at the sides.
+    const dx = end + 10;
+    if (visible(dx, 200)) for (let i = -5; i <= 5; i++) {
+      const x = dx + i * 16 - 9, len = 120 + i * i * 8.5 + Math.sin(this.t * 1.4 + i * 1.7) * 4;
+      ctx.fillStyle = C.slimeDark; ctx.fillRect(x, 0, 18, len);
+      ctx.beginPath(); ctx.arc(x + 9, len, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.slime; ctx.fillRect(x + 3, 0, 5, len - 3);
+    }
+  }
+
+  // Scenery clue: a glossy slime ribbon on the ground, thin on the first ledge and widening
+  // until it fills the arena doorway. It sits inside the grass band, below the light top edge,
+  // so ledge and pit edges keep their shape.
+  private drawSlimeTrail(cam: number) {
+    const ctx = this.ctx, end = LEVEL.arena.x1;
+    const route = LEVEL.solids.filter(s => s.h >= 100 && s.x >= 0 && s.x < end);
+    const low = (x: number, y0: number) => y0 + slimeTrail(x) * (0.85 + 0.15 * Math.sin(x * 0.08));
+    ctx.lineJoin = 'round';
+    route.forEach((s, i) => {
+      // Where the ground steps up or down, the trail runs down the face of the higher side.
+      const n = route[i + 1];
+      if (n && n.x === s.x + s.w && n.y !== s.y && n.x > cam - 60 && n.x < cam + VIEW_W + 60) {
+        const w = slimeTrail(n.x) * 0.8, top = Math.min(s.y, n.y) + 3, bottom = Math.max(s.y, n.y) + 3;
+        const fx = s.y < n.y ? n.x - w - 2 : n.x + 2;
+        this.pill(fx, top, w, bottom - top, w / 2, C.slime);
+        ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(fx + 1, top + 4, 1.5, bottom - top - 10);
+      }
+      const a = Math.max(s.x, cam - 40), b = Math.min(s.x + s.w, end, cam + VIEW_W + 40);
+      if (b <= a) return;
+      const y0 = s.y + 3;
+      ctx.beginPath(); ctx.moveTo(a, y0); ctx.lineTo(b, y0); ctx.lineTo(b, low(b, y0));
+      for (let x = Math.ceil(b / 8) * 8 - 8; x > a; x -= 8) ctx.lineTo(x, low(x, y0));
+      ctx.lineTo(a, low(a, y0)); ctx.closePath();
+      ctx.strokeStyle = C.out; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.fillStyle = C.slime; ctx.fill();
+      // Hanging drops, more of them toward the arena.
+      for (let gx = Math.ceil((a + 10) / 52) * 52; gx < b - 10; gx += 52) {
+        if (hash(gx + 7) > gx / end + 0.15) continue;
+        const r = slimeTrail(gx) * 0.4, dy = low(gx, y0) + r * 0.5;
+        ctx.fillStyle = C.out; ctx.beginPath(); ctx.arc(gx, dy, r + 1.25, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = C.slime; ctx.beginPath(); ctx.arc(gx, dy, r, 0, Math.PI * 2); ctx.fill();
+      }
+      // Gloss.
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      for (let gx = Math.ceil((a + 6) / 34) * 34; gx < b - 16; gx += 34) {
+        if (hash(gx + 1) < 0.65) ctx.fillRect(gx, y0 + 1.5, 5 + hash(gx) * 9, 1.5);
+      }
+    });
+    // The trail piles up in the doorway.
+    if (end > cam - 120 && end < cam + VIEW_W + 120) {
+      for (const i of [-3, 3, -2, 2, -1, 1, 0]) {
+        this.dome(end + 10 + i * 22, GROUND + 3, 17, 17 - Math.abs(i) * 3.5 + Math.sin(this.t * 2 + i) * 0.8, C.slime);
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      for (const i of [-2, 0, 1]) { ctx.beginPath(); ctx.arc(end + 5 + i * 22, GROUND - 6 + Math.abs(i) * 3, 2, 0, Math.PI * 2); ctx.fill(); }
+    }
   }
 
   private drawDecor(visible: (x: number) => boolean) {
