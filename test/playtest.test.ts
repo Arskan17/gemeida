@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, replay, step, NO_INPUT, Game } from '../src/game.js';
 import { T } from '../src/tuning.js';
-import { LEVEL, GROUND } from '../src/level.js';
+import { LEVEL, GROUND, SLIME, slimeTrail } from '../src/level.js';
 import { readPad, readKeys, InputMerger } from '../src/input.js';
 import { Sim, cx, moveTo, routeBot, bossBot, chalkBot, Policy } from './bot.js';
 
@@ -427,4 +427,14 @@ test('chemistry: acid fizzes a hopper in place, water shoves it', () => {
   step(water, { ...NO_INPUT, moveX: 1, spit: true });
   sw.run(() => ({}), () => sw.count('shove') === 1, 3);
   assert.equal(sw.count('shove'), 1);
+});
+
+test('scenery: the slime trail is thin on the first ledge, only widens, and fills the grass band by the boss door', () => {
+  assert.ok(slimeTrail(LEVEL.spawn.x) <= 5, 'thin on the first ledge');
+  for (let x = 0; x < LEVEL.arena.x1; x += 50) assert.ok(slimeTrail(x + 50) >= slimeTrail(x), `never narrows at ${x}`);
+  assert.ok(slimeTrail(LEVEL.checkpoints[LEVEL.bossCheckpoint].x) >= 12, 'covers the 12 px grass band at the boss door');
+  // Jelly ropes stay above the highest point a head can reach: a full jump from the floating platform.
+  const platformTop = Math.min(...LEVEL.solids.filter(s => s.x >= 0 && s.x < LEVEL.arena.x1).map(s => s.y));
+  const jumpRise = T.jumpVel ** 2 / (2 * T.gravity);
+  assert.ok(SLIME.ropeMaxY < platformTop - jumpRise - createGame(1).player.h, 'ropes hang above jump height');
 });

@@ -5,9 +5,9 @@ title: Implementation state and how to build on it
 
 # Implementation state and how to build on it
 
-Level 1 is playable from start to finish in the browser: start screen with a difficulty slider, opening ledge, ten hoppers, crit group, Slime Monster, Fizz Core, chalk sprite, exit, level-clear screen and replay. The design spec is [Game concept](game-concept.md). The user confirmed on 2026-12-07 that everything in it is adopted except its "Proposals under discussion" section. This page records what was built, how, and why, so the next agent can extend it or add levels.
+Level 1 is playable from start to finish in the browser: start screen with a difficulty slider, opening ledge, ten hoppers, crit group, Slime Monster, Fizz Core, chalk sprite, exit, level-clear screen and replay. The design spec is [Game concept](game-concept.md). The user confirmed on 2026-12-07 that everything in it is adopted except its "Proposals under discussion" section. On 2026-12-08 they adopted the one proposal that was there, the slime-trail scenery, as scenery only with no effect on movement. This page records what was built, how, and why, so the next agent can extend it or add levels.
 
-State as of 2026-12-07. Verified by scripted playtests and by driving a headless browser with key events. Not yet verified: a physical controller, the audio by ear, and movement feel beyond one round of feedback from the user (who asked for a more colourful look and a sharp picture on a 1440p monitor; both were done).
+State as of 2026-12-08. Verified by scripted playtests and by driving a headless browser with key events. The slime trail and jelly ropes added on 2026-12-08 were checked only against a recording mock canvas (positions and no errors), not looked at in a browser. Not yet verified: a physical controller, the audio by ear, and movement feel beyond one round of feedback from the user (who asked for a more colourful look and a sharp picture on a 1440p monitor; both were done).
 
 ## Run, test, debug
 
@@ -50,7 +50,7 @@ npm test         # compiles, then runs the scripted playtests
 | `src/render.ts` | All drawing and visual feedback |
 | `src/main.ts` | Browser entry: start screen state, fixed-step loop, wiring, mouse on the start screen, canvas sizing, debug URL parameters |
 | `test/bot.ts` | Scripted players (`routeBot`, `bossBot`, `chalkBot`, `moveTo`) |
-| `test/playtest.test.ts` | Twenty-two playtests that drive the real simulation |
+| `test/playtest.test.ts` | Twenty-three tests: playtests that drive the real simulation, plus one for the slime-trail scenery numbers |
 
 ## How it works, and why
 
@@ -71,6 +71,8 @@ npm test         # compiles, then runs the scripted playtests
 **Respawn rules** are in `respawn()`: after the core, back to the chalk encounter with armor reset; at the boss door, entry water restored and the fight reset; otherwise the latest checkpoint.
 
 **Rendering.** Everything is drawn as vector shapes with a dark outline; there are no image assets. The canvas backing store matches the real display pixels and all drawing is scaled by `renderer.scale`, so it stays sharp at any resolution. The game still thinks in a 960 by 540 view. The palette and hit-pause lengths are constants at the top of `render.ts`. Feedback (pop-up words, shockwave rings, particles, screen shake, hit-pause, confetti) is triggered from events in `Renderer.onEvent`. Hit-pause works by `main.ts` not stepping the simulation while `renderer.freeze` is above zero.
+
+**Slime-trail scenery.** Three things in `render.ts` lead the eye to the Slime Monster, and none of them touches the simulation. `drawSlimeTrail` draws a glossy ribbon on every ground solid up to the arena door; its thickness comes from `slimeTrail(x)` in `level.ts` (4 px on the first ledge, 14 px from x 4600). The ribbon starts 3 px below the surface and only grows downward, so the light top edge of every ledge and pit edge is unchanged. Where the ground steps up or down it runs down the face, and it piles into a low mound in the doorway. `drawJelly` draws the ropes sagging from the ceiling from x 1200 (`SLIME.ropesFrom`), more and thicker toward the arena and never lower than y 150 (`SLIME.ropeMaxY`), plus an arch of strands over the doorway. The older ceiling drips are still drawn. All of it is drawn before the decor and sprites, so nothing is hidden. The floating platform has no trail.
 
 **Start screen.** `main.ts` holds a `screen` state, `title` or `game`. On `title` the simulation is not stepped; `Renderer.drawTitle` draws the opening scene under a tint with the name, slider and start button. The layout numbers live in `TITLE_UI` in `render.ts` and `main.ts` uses the same numbers for mouse hit-testing. Why outside the simulation: the title is browser UI, and keeping it out means every test still starts directly in play. From the clear screen, confirm sets `game.restart` (replay, same difficulty) and spit sets `game.menu` (back to the start screen).
 
@@ -117,6 +119,7 @@ These were judgment calls made to finish the level. The user has played with the
 - The opened chalk sprite stands still and does not hurt.
 - Chemistry details the user did not specify: Mix on E/M and the shoulder buttons, the 0.9 s acid stun on hoppers, the pH numbers shown (7 and 4), the wording on the card and pop-ups, and which lab equipment appears where.
 - The visual style: twilight palette, pink player, pop-up words, hit-pause.
+- The exact look of the adopted slime trail: its thickness numbers, ropes starting at x 1200, the trail running down step faces, and the mound and arch at the arena door.
 - The start screen, and "Menu" on the clear screen. The user asked for a start screen; its exact content is a first version.
 - The difficulty slider with three notches. The user said "maybe also difficulty slider". It scales only timing values the concept leaves open, so every adopted number is the same at each setting:
 
@@ -161,4 +164,4 @@ A reasonable path: turn `LEVEL` into a `LevelDef` type, store the current level 
 - Audio has not been listened to by the builder.
 - Keyboard and controller only; no touch input.
 - No pause or music.
-- The slime-trail scenery proposal in the game concept is only partly reflected: slime drips thicken toward the arena, but there is no ground trail or jelly ropes.
+- The slime trail, jelly ropes and doorway slime have not been seen on screen by the builder. In particular, the trail is nearly the same green as the grass and relies on its dark outline and white gloss to stand out; a human should judge whether it reads.
