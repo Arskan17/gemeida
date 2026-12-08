@@ -23,6 +23,8 @@ Theme every level around its own final boss. Give the player clues to what lives
 
 The player has three hearts. A hopping slime takes one heart on contact. A water shot pushes it back, giving the player room to pass, while a slam defeats it and builds crit charge. Start with one hopper below a safe ledge so the player can try a slam and see where the rebound takes them. Place the next hopper near a pit to teach the water shove. A hopper that falls to a lower platform survives. Pushing one into a pit with water or a critical slam defeats it and counts toward the crit bar. Place ten hoppers along the route, followed by a group where the player can spend a full charge.
 
+The scenery leads to the Slime Monster. A thin slime trail crosses the first ledge. Farther in, ropes of jelly hang from the ceiling and the trail widens until it fills the doorway to the arena. The slime is scenery only and does not change movement. The ledges stay solid and their edges stay readable, so the player can follow the trail while lining up a jump.
+
 Show hearts, shots remaining, slam readiness, and crit charge. Taking damage grants a brief grace period. Falling into a pit costs one heart and returns the player to the last safe ledge. At zero hearts, restart the approach or resume at the latest checkpoint.
 
 ## Water and the Slime Monster
@@ -51,4 +53,4 @@ Generate sound effects from sine waves. Each gulp plays a lower note as the Slim
 
 ## Proposals under discussion
 
-- In the Slime Monster’s level, a thin slime trail crosses the first ledge. Farther in, ropes of jelly hang from the ceiling and the trail widens until it fills the doorway to the arena. The ledges stay solid, so the player can read the trail while lining up a jump.
+None at present.

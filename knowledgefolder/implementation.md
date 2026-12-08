@@ -5,7 +5,7 @@ title: Implementation state and how to build on it
 
 # Implementation state and how to build on it
 
-Level 1 is playable from start to finish in the browser: start screen with a difficulty slider, opening ledge, ten hoppers, crit group, Slime Monster, Fizz Core, chalk sprite, exit, level-clear screen and replay. The design spec is [Game concept](game-concept.md). The user confirmed on 2026-12-07 that everything in it is adopted except its "Proposals under discussion" section. This page records what was built, how, and why, so the next agent can extend it or add levels.
+Level 1 is playable from start to finish in the browser: start screen with a difficulty slider, opening ledge, ten hoppers, crit group, Slime Monster, Fizz Core, chalk sprite, exit, level-clear screen and replay. The design spec is [Game concept](game-concept.md). The user confirmed on 2026-12-07 that everything in it is adopted except its "Proposals under discussion" section. On 2026-12-08 they adopted the one proposal that was there, the slime-trail scenery, as scenery only with no effect on movement. This page records what was built, how, and why, so the next agent can extend it or add levels.
 
 State as of 2026-12-07. Verified by scripted playtests and by driving a headless browser with key events. Not yet verified: a physical controller, the audio by ear, and movement feel beyond one round of feedback from the user (who asked for a more colourful look and a sharp picture on a 1440p monitor; both were done).
 
